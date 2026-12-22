@@ -1,19 +1,14 @@
 # Sandeep Kumar — AI/ML Portfolio
 
-A fast, black-and-white glassmorphism portfolio built purely with **HTML, CSS, and vanilla JavaScript** (no backend, no build step, no framework).
+**BS in Computer Science & Data Analysis** student at **IIT Patna** | Aspiring **AI / ML Engineer**.
 
-## Run
-
-Double-click `index.html` to open directly in your browser, or run any static server (e.g. VS Code Live Server or `python -m http.server 8000`).
+I focus on building practical AI systems, scalable backend APIs, and cross-platform mobile apps. I enjoy understanding how things work under the hood—whether that's implementing classical ML/DL algorithms and the AI concepts.
 
 ## Structure
 
 ```
 portfolio/
   index.html
-  assets/
-    styles.css
-    app.js      ← edit your bio, skills, timeline and projects here
+  styles.css
+  app.js      
 ```
-
-Live GitHub repository statistics, stars, languages, and last-updated dates are fetched directly from the public GitHub API in the browser (cached for 1 hour in `localStorage` with built-in static fallbacks).
