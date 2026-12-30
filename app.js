@@ -279,20 +279,33 @@
   const EXT = '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>';
   const STAR = '<svg viewBox="0 0 24 24"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2L5.8 21 7 14.2 2 9.3l6.9-1z"/></svg>';
   const CAT = { ai: "AI / ML", data: "Data", foundations: "Foundations", web: "Web" };
+  const CAT_ICON = { ai: "brain", data: "chart", foundations: "sigma", web: "layers" };
+  // Optional: paste a Formspree / Getform endpoint here to receive contact messages by email.
+  const FORM_ENDPOINT = "";
 
   /* ---------------------------------------------------------- Theme */
   const root = document.documentElement;
-  const saved = localStorage.getItem("theme");
-  if (saved) root.dataset.theme = saved;
+  const metaTheme = $('meta[name="theme-color"]');
+  const syncMeta = () => metaTheme && metaTheme.setAttribute("content", root.dataset.theme === "light" ? "#ffffff" : "#000000");
+  syncMeta();
   $("#themeToggle").addEventListener("click", () => {
     root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
-    localStorage.setItem("theme", root.dataset.theme);
+    try { localStorage.setItem("theme", root.dataset.theme); } catch {}
+    syncMeta();
   });
 
-  /* ---------------------------------------------------------- Nav */
-  const links = $("#navLinks");
-  $("#menuBtn").addEventListener("click", () => links.classList.toggle("open"));
-  links.addEventListener("click", e => e.target.tagName === "A" && links.classList.remove("open"));
+  /* ---------------------------------------------------------- Nav / mobile menu */
+  const body = document.body, links = $("#navLinks"), menuBtn = $("#menuBtn");
+  const setMenu = open => {
+    body.classList.toggle("menu-open", open);
+    menuBtn.setAttribute("aria-expanded", String(open));
+    menuBtn.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+  };
+  menuBtn.addEventListener("click", e => { e.stopPropagation(); setMenu(!body.classList.contains("menu-open")); });
+  links.addEventListener("click", e => e.target.closest("a") && setMenu(false));
+  document.addEventListener("click", e => { if (body.classList.contains("menu-open") && !e.target.closest(".nav")) setMenu(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(false); });
+  matchMedia("(min-width: 961px)").addEventListener("change", e => e.matches && setMenu(false));
 
   /* ---------------------------------------------------------- Reveal */
   const io = new IntersectionObserver(entries => entries.forEach(e => {
@@ -309,17 +322,18 @@
 
   /* ---------------------------------------------------------- Pointer FX (rAF-throttled) */
   const glow = $(".cursor-glow"), bar = $(".progress"), tilt = $(".tilt");
-  let mx = 0, my = 0, ticking = false;
+  const navWrap = $("#navWrap"), fab = $("#fabTop");
+  let mx = -600, my = -600, ticking = false;
   const frame = () => {
-    glow.style.left = mx + "px"; glow.style.top = my + "px";
-    if (tilt && innerWidth > 980) {
+    glow.style.transform = `translate3d(${mx - 260}px, ${my - 260}px, 0)`;
+    if (tilt && innerWidth > 960) {
       const r = tilt.getBoundingClientRect();
       const dx = (mx - (r.left + r.width / 2)) / innerWidth, dy = (my - (r.top + r.height / 2)) / innerHeight;
-      tilt.style.transform = `rotateY(${dx * 14}deg) rotateX(${-dy * 14}deg)`;
+      tilt.style.transform = `rotateY(${dx * 12}deg) rotateX(${-dy * 12}deg)`;
     }
     ticking = false;
   };
-  if (!reduced && matchMedia("(pointer: fine)").matches) {
+  if (!reduced && matchMedia("(hover: hover) and (pointer: fine)").matches) {
     addEventListener("pointermove", e => {
       mx = e.clientX; my = e.clientY;
       const card = e.target.closest?.(".card");
@@ -327,10 +341,25 @@
       if (!ticking) { ticking = true; requestAnimationFrame(frame); }
     }, { passive: true });
   }
-  addEventListener("scroll", () => {
-    const h = document.documentElement;
-    bar.style.width = (h.scrollTop / (h.scrollHeight - h.clientHeight)) * 100 + "%";
-  }, { passive: true });
+
+  /* ---------------------------------------------------------- Scroll FX (rAF-throttled) */
+  let scrollTick = false, footerVisible = false;
+  new IntersectionObserver(([e]) => { footerVisible = e.isIntersecting; onScroll(); }).observe($(".footer"));
+  const onScroll = () => {
+    const h = document.documentElement, y = h.scrollTop || body.scrollTop;
+    const max = h.scrollHeight - h.clientHeight;
+    bar.style.transform = `scaleX(${max > 0 ? y / max : 0})`;
+    navWrap.classList.toggle("scrolled", y > 24);
+    fab.classList.toggle("show", y > innerHeight * 0.9 && !footerVisible);
+    scrollTick = false;
+  };
+  addEventListener("scroll", () => { if (!scrollTick) { scrollTick = true; requestAnimationFrame(onScroll); } }, { passive: true });
+  addEventListener("resize", onScroll, { passive: true });
+  onScroll();
+
+  // pause marquee when off-screen (saves CPU/battery)
+  const marqueeWrap = $("#marqueeWrap");
+  if (marqueeWrap) new IntersectionObserver(([e]) => marqueeWrap.classList.toggle("paused", !e.isIntersecting)).observe(marqueeWrap);
 
   /* ---------------------------------------------------------- Typed text */
   function typeLoop(words) {
@@ -503,31 +532,46 @@
   let currentFilter = "featured";
   const grid = $("#projectsGrid");
 
+  const filterList = (filter) => filter === "all" ? projects : filter === "featured" ? projects.filter(p => p.featured)
+    : filter === "live" ? projects.filter(p => p.homepage) : projects.filter(p => p.category === filter);
+
+  function updateFilterCounts() {
+    $$("#filters button").forEach(b => {
+      const n = filterList(b.dataset.filter).length;
+      let c = $(".count", b);
+      if (!c) { c = document.createElement("span"); c.className = "count"; b.appendChild(c); }
+      c.textContent = n;
+      b.hidden = n === 0 && b.dataset.filter !== "all";
+    });
+  }
+
   function renderProjects(filter) {
     currentFilter = filter;
-    let list = filter === "all" ? projects : filter === "featured" ? projects.filter(p => p.featured)
-      : filter === "live" ? projects.filter(p => p.homepage) : projects.filter(p => p.category === filter);
-    list = [...list].sort((a, b) => !!b.homepage - !!a.homepage);
+    const list = [...filterList(filter)].sort((a, b) => !!b.homepage - !!a.homepage);
     grid.innerHTML = list.map((p, i) => `
-      <article class="glass card project" style="animation-delay:${i * 50}ms">
+      <article class="glass card project" style="animation-delay:${Math.min(i, 8) * 45}ms">
         <div class="project-top">
-          <span class="project-cat">${CAT[p.category] || p.category}</span>
+          <div class="project-id">
+            <span class="project-icon"><svg viewBox="0 0 24 24">${ICONS[CAT_ICON[p.category]] || ICONS.code}</svg></span>
+            <span class="project-cat">${CAT[p.category] || p.category}</span>
+          </div>
           ${p.homepage ? `<span class="live-badge"><span class="dot"></span>Live</span>` : ""}
         </div>
         <h3>${esc(p.title)}</h3>
         <p>${esc(p.description)}</p>
         <div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>
         <div class="project-actions">
-          ${p.homepage ? `<a class="pbtn pbtn-solid" href="${esc(p.homepage)}" target="_blank" rel="noopener">${EXT} Live demo</a>` : ""}
-          <a class="pbtn" href="${esc(p.url)}" target="_blank" rel="noopener">${GH} Code</a>
+          ${p.homepage ? `<a class="pbtn pbtn-solid" href="${esc(p.homepage)}" target="_blank" rel="noopener" aria-label="Live demo of ${esc(p.title)}">${EXT} Live demo</a>` : ""}
+          <a class="pbtn" href="${esc(p.url)}" target="_blank" rel="noopener" aria-label="Source code of ${esc(p.title)}">${GH} Code</a>
           <span class="pmeta">${p.stars ? STAR + p.stars + " · " : ""}${timeAgo(p.updated)}</span>
         </div>
-      </article>`).join("") || `<p class="muted">Nothing here yet.</p>`;
+      </article>`).join("") || `<p class="empty">Nothing here yet.</p>`;
   }
 
   $("#filters").addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
-    $$("#filters button").forEach(x => x.classList.toggle("active", x === b));
+    $$("#filters button").forEach(x => { x.classList.toggle("active", x === b); x.setAttribute("aria-selected", String(x === b)); });
+    b.scrollIntoView({ block: "nearest", inline: "center", behavior: reduced ? "auto" : "smooth" });
     renderProjects(b.dataset.filter);
   });
 
@@ -544,6 +588,7 @@
         homepage: live.homepage !== undefined ? live.homepage : (p.homepage || null),
       };
     });
+    updateFilterCounts();
     renderProjects(currentFilter);
 
     const accounts = gh.accounts;
@@ -587,7 +632,7 @@
 
   /* ---------------------------------------------------------- Contact */
   const form = $("#contactForm"), status = $("#formStatus");
-  form.addEventListener("submit", e => {
+  form.addEventListener("submit", async e => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(form));
     if (!data.name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(data.email) || data.message.trim().length < 5) {
@@ -595,10 +640,14 @@
     }
     const btn = $("button", form); btn.disabled = true; status.textContent = "Sending…";
     try {
-      const record = { ...data, at: new Date().toISOString() };
-      const existing = JSON.parse(localStorage.getItem("portfolio_messages") || "[]");
-      existing.push(record);
-      localStorage.setItem("portfolio_messages", JSON.stringify(existing));
+      if (FORM_ENDPOINT) {
+        const r = await fetch(FORM_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(data) });
+        if (!r.ok) throw new Error(r.status);
+      } else {
+        const existing = JSON.parse(localStorage.getItem("portfolio_messages") || "[]");
+        existing.push({ ...data, at: new Date().toISOString() });
+        localStorage.setItem("portfolio_messages", JSON.stringify(existing));
+      }
       status.textContent = "✓ Thanks! Your message has been received.";
       form.reset();
     } catch {
